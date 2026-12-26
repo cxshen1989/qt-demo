@@ -1,0 +1,30 @@
+time=2026-12-26T04:45:54.6051907+00:00
+QT_ROOT_DIR=D:\a\qt-demo\Qt\5.15.2\msvc2019_64
+QtPathInPATH=D:\a\qt-demo\Qt\5.15.2\msvc2019_64\bin
+--- python ---
+Python 3.15.3
+--- cmake version ---
+cmake version 4.5.0
+--- configure ---
+CMake Error at CMakeLists.txt:2 (project):
+  Generator
+
+    Visual Studio 17 2022
+
+  could not find any instance of Visual Studio.
+
+
+
+-- Configuring incomplete, errors occurred!
+configure_exit=1
+--- build ---
+CMake Error:
+  Generator
+
+    Visual Studio 17 2022
+
+  could not find any instance of Visual Studio.
+
+
+
+build_exit=1
