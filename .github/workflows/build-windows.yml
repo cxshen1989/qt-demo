@@ -7,50 +7,97 @@ on:
 
 jobs:
   build:
+    name: Windows x64 (MSVC + Qt 5.15.2)
     runs-on: windows-latest
     permissions:
       contents: write
 
     steps:
-      - uses: actions/checkout@v4
+      - name: 拉取代码
+        uses: actions/checkout@v4
 
-      - name: 安装 Qt 5.15.2
+      - name: 安装 Qt 5.15.2 (msvc2019_64)
         uses: jurplel/install-qt-action@v4
-        continue-on-error: true
         with:
           version: '5.15.2'
           arch: win64_msvc2019_64
+          cache: true
 
-      - name: 构建并记录日志
+      - name: 配置与编译（日志落盘）
         shell: pwsh
-        continue-on-error: true
         run: |
           $log = "ci-diag.txt"
+          Remove-Item $log -ErrorAction SilentlyContinue
           "time=$(Get-Date -Format o)" | Set-Content $log
           "QT_ROOT_DIR=$env:QT_ROOT_DIR" | Add-Content $log
-          "QtPathInPATH=" + (($env:PATH -split ';' | Where-Object { $_ -like '*Qt*' }) -join '|') | Add-Content $log
-          '--- python ---' | Add-Content $log
-          (python --version 2>&1) | Add-Content $log
-          '--- cmake version ---' | Add-Content $log
-          (cmake --version 2>&1 | Select-Object -First 1) | Add-Content $log
+          '--- vswhere ---' | Add-Content $log
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (Test-Path $vswhere) {
+            (& $vswhere -latest -products * -property installationVersion) 2>&1 | Add-Content $log
+            (& $vswhere -latest -products * -property installationPath) 2>&1 | Add-Content $log
+          } else { 'vswhere not found' | Add-Content $log }
           '--- configure ---' | Add-Content $log
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" *>&1 | Add-Content $log
+          cmake -S . -B build -A x64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" *>&1 | Add-Content $log
           "configure_exit=$LASTEXITCODE" | Add-Content $log
+          if ($LASTEXITCODE -ne 0) { throw 'configure failed' }
           '--- build ---' | Add-Content $log
           cmake --build build --config Release --parallel *>&1 | Add-Content $log
           "build_exit=$LASTEXITCODE" | Add-Content $log
-          (Get-Content $log -Tail 150) | Set-Content $log
+          if ($LASTEXITCODE -ne 0) { throw 'build failed' }
 
-      - name: 提交诊断日志
-        if: always()
+      - name: windeployqt 收集依赖
         shell: pwsh
         run: |
-          git config user.name "ci-bot"
-          git config user.email "ci-bot@users.noreply.github.com"
+          $exe = Get-ChildItem -Recurse build -Filter qtdemo.exe | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $exe) { throw '没找到 qtdemo.exe' }
+          Write-Host "exe = $exe"
+          $dist = "dist/qt-demo"
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+          Copy-Item $exe $dist
+          windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw "$dist/qtdemo.exe"
+
+      - name: 启动自检（offscreen 跑 3 秒不退出才算通过）
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $p = Start-Process -FilePath "dist/qt-demo/qtdemo.exe" -PassThru
+          Start-Sleep -Seconds 3
+          if ($p.HasExited) { throw "程序启动 3 秒内退出，退出码 $($p.ExitCode)" }
+          Stop-Process -Id $p.Id -Force
+          Write-Host '自检通过：进程存活满 3 秒，说明 Qt 平台插件与依赖齐全'
+
+      - name: 打包 zip
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist/qt-demo/*" -DestinationPath "qt-demo-windows-x64.zip" -Force
+          $mb = [math]::Round((Get-Item 'qt-demo-windows-x64.zip').Length / 1MB, 2)
+          Write-Host "产物大小 ${mb} MB"
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: qt-demo-windows-x64
+          path: qt-demo-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: 发布 Release（便于匿名下载）
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Windows x64 build ${{ github.run_number }}
+          body: 由 GitHub Actions 在 windows-latest 上构建，Qt 5.15.2 + MSVC。
+          files: qt-demo-windows-x64.zip
+
+      - name: 失败时提交诊断日志
+        if: failure()
+        shell: pwsh
+        run: |
           if (Test-Path ci-diag.txt) {
+            (Get-Content ci-diag.txt -Tail 120) | Set-Content ci-diag.txt
+            git config user.name 'ci-bot'
+            git config user.email 'ci-bot@users.noreply.github.com'
             git add -f ci-diag.txt
-            git commit -m "ci: 诊断日志 [skip ci]"
+            git commit -m 'ci: 诊断日志 [skip ci]'
             git push
-          } else {
-            Write-Host "no diag file"
           }
