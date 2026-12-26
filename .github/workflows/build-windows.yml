@@ -30,14 +30,8 @@ jobs:
           Remove-Item $log -ErrorAction SilentlyContinue
           "time=$(Get-Date -Format o)" | Set-Content $log
           "QT_ROOT_DIR=$env:QT_ROOT_DIR" | Add-Content $log
-          '--- vswhere ---' | Add-Content $log
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          if (Test-Path $vswhere) {
-            (& $vswhere -latest -products * -property installationVersion) 2>&1 | Add-Content $log
-            (& $vswhere -latest -products * -property installationPath) 2>&1 | Add-Content $log
-          } else { 'vswhere not found' | Add-Content $log }
           '--- configure ---' | Add-Content $log
-          cmake -S . -B build -A x64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" *>&1 | Add-Content $log
+          cmake -S . -B build -A x64 '-DCMAKE_POLICY_VERSION_MINIMUM=3.5' "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR" *>&1 | Add-Content $log
           "configure_exit=$LASTEXITCODE" | Add-Content $log
           if ($LASTEXITCODE -ne 0) { throw 'configure failed' }
           '--- build ---' | Add-Content $log
@@ -51,7 +45,7 @@ jobs:
           $exe = Get-ChildItem -Recurse build -Filter qtdemo.exe | Select-Object -First 1 -ExpandProperty FullName
           if (-not $exe) { throw '没找到 qtdemo.exe' }
           Write-Host "exe = $exe"
-          $dist = "dist/qt-demo"
+          $dist = 'dist/qt-demo'
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
           Copy-Item $exe $dist
           windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw "$dist/qtdemo.exe"
@@ -60,7 +54,7 @@ jobs:
         shell: pwsh
         run: |
           $env:QT_QPA_PLATFORM = 'offscreen'
-          $p = Start-Process -FilePath "dist/qt-demo/qtdemo.exe" -PassThru
+          $p = Start-Process -FilePath 'dist/qt-demo/qtdemo.exe' -PassThru
           Start-Sleep -Seconds 3
           if ($p.HasExited) { throw "程序启动 3 秒内退出，退出码 $($p.ExitCode)" }
           Stop-Process -Id $p.Id -Force
@@ -69,7 +63,7 @@ jobs:
       - name: 打包 zip
         shell: pwsh
         run: |
-          Compress-Archive -Path "dist/qt-demo/*" -DestinationPath "qt-demo-windows-x64.zip" -Force
+          Compress-Archive -Path 'dist/qt-demo/*' -DestinationPath 'qt-demo-windows-x64.zip' -Force
           $mb = [math]::Round((Get-Item 'qt-demo-windows-x64.zip').Length / 1MB, 2)
           Write-Host "产物大小 ${mb} MB"
 
